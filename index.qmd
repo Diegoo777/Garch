@@ -1,0 +1,190 @@
+---
+title: "Prónstico del nivel del IPC"
+lang: es
+format: html
+---
+
+# Comparcion de los modelos GARCH para el S&P500 durante tres años
+
+Modelo sGARCH y gjrGARCH
+
+Se cargan las librerías necesiarias:
+
+```{r}
+# Liberías de yahoo finance de Github:
+source("https://raw.githubusercontent.com/OscarVDelatorreTorres/yahooFinance/main/datosMultiplesYahooFinance.R")
+# Librerías de cuantificación de riesgos en Github:
+source("https://raw.githubusercontent.com/OscarVDelatorreTorres/riskManagementSuiteR/refs/heads/main/riskManagementSuiteFunctions.R")
+# Librerías de uso general:
+library(plotly)
+library(dplyr)
+library(tseries)
+library(quantmod)
+library(tidyverse)
+library(tibble)
+library(forecast)
+library(DT)
+library(rugarch)
+```
+
+
+## ESTRACCION DE DATOS PARA S&P 500
+
+```{r}
+tickerV=c("^GSPC")
+deD=Sys.Date()-(3*365)
+hastaD=Sys.Date()
+per="D"
+paridadFX="USDMXN=X"
+convertirFX=c(TRUE) # Convertimos de USD a MXN
+
+DatosGSPC=historico_multiples_precios(tickers=tickerV,de=deD,hasta=hastaD,periodicidad=per,fxRate=paridadFX,whichToFX=convertirFX)
+preciosGSPC=DatosGSPC$tablaPrecios
+rendimientosGSPC=DatosGSPC$tablaRendimientosCont
+
+```
+## TABLA DE DATOS
+
+```{r}
+datatable(preciosGSPC)
+```
+
+## GRAFICA DE LOS DATOS SIN PROCESAR
+
+```{r}
+plot_ly(data = preciosGSPC,
+x = ~Date,
+y = ~GSPC,
+type = "scatter",
+mode = "lines",
+line = list(color = "darkgreen"),
+name = "S&P 500 (MXN)") %>%
+layout(title = "Precio histórico del índice S&P 500 (GSPC) en pesos mexicanos",
+xaxis = list(title = "Fecha"),
+yaxis = list(title = "Nivel del índice (MXN)"),
+hovermode = "x unified")
+```
+
+## MODELO GJR-GARCH
+
+```{r}
+spec_gjr <- ugarchspec(
+variance.model = list(model = "gjrGARCH", garchOrder = c(1, 1)),
+mean.model = list(armaOrder = c(0, 0), include.mean = TRUE),
+distribution.model = "norm"
+)
+
+fit_gjr <- ugarchfit(spec = spec_gjr, data = rendimientosGSPC$GSPC)
+```
+
+## VALORES DENTRO DEL MODELO
+
+```{r}
+fit_gjr@fit$matcoef[, 1:3]
+```
+
+Extraer la varianza condicional del modelo
+
+```{r}
+vol_gjr <- sigma(fit_gjr)
+```
+
+
+Creacion del data.frame con la fecha de la varianza
+
+```{r}
+tablaVol_GJR <- data.frame(
+Fecha = rendimientosGSPC$Date,
+Volatilidad_GJR_GARCH = vol_gjr
+)
+```
+
+
+## GRAFICA DEL MODELO
+
+```{r}
+plot_ly(data = tablaVol_GJR,
+x = ~Fecha,
+y = ~Volatilidad_GJR_GARCH,
+type = "scatter",
+mode = "lines",
+line = list(color = 'red'),
+name = "Volatilidad GJR-GARCH") %>%
+layout(title = "Volatilidad condicional estimada por modelo GJR-GARCH(1,1) — S&P 500",
+xaxis = list(title = "Fecha"),
+yaxis = list(title = "Volatilidad (σ diaria)"))
+```
+
+## CALCULO DEL MODELO SGARCH 
+
+```{r}
+spec <- ugarchspec(variance.model = list(model = "sGARCH", garchOrder = c(1, 1)),
+mean.model = list(armaOrder = c(0, 0), include.mean = TRUE),
+distribution.model = "norm")
+garch_fit <- ugarchfit(spec = spec, data = rendimientosGSPC$GSPC)
+```
+
+## VALORES DENTRO DEL MODELO
+
+```{r}
+tabla_resultados <- garch_fit@fit$matcoef
+tabla_resultados[, 1:3]
+```
+
+Extraer la varianza condicional del modelo
+
+```{r}
+varianzas_garch <- sigma(garch_fit)^2
+```
+
+Creacion del data.frame con la fecha de la varianza
+
+```{r}
+df_varianzas_garch <- data.frame(
+Fecha = rendimientosGSPC$Date,
+Varianza = varianzas_garch
+)
+```
+
+
+## GRAFICA DEL MODELO SGARCH
+
+```{r}
+plot_ly(data = df_varianzas_garch,
+x = ~Fecha,
+y = ~Varianza,
+type = "scatter",
+mode = "lines",
+line = list(color = "blue"),
+name = "Varianza sGARCH") %>%
+layout(title = "Varianza condicional estimada por modelo sGARCH(1,1) — S&P 500",
+xaxis = list(title = "Fecha"),
+yaxis = list(title = "Varianza (σ² diaria)"))
+
+```
+
+## COMPARACION DE GRAFICAS
+
+```{r}
+plot_ly(data = tablaVol_GJR,
+x = ~Fecha,
+y = ~Volatilidad_GJR_GARCH^2,
+type = "scatter",
+mode = "lines",
+line = list(color = "red"),
+name = "Varianza GJR-GARCH") %>%
+add_trace(data = df_varianzas_garch,
+x = ~Fecha,
+y = ~Varianza,
+type = "scatter",
+mode = "lines",
+line = list(color = "blue"),
+name = "Varianza sGARCH") %>%
+layout(title = "Comparación de varianzas condicionales: GJR-GARCH vs sGARCH — S&P 500",
+xaxis = list(title = "Fecha"),
+yaxis = list(title = "Varianza condicional (σ² diaria)"),
+hovermode = "x unified",
+legend = list(orientation = "h", x = 0.3, y = -0.2)) 
+```
+
+
